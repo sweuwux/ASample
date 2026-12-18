@@ -13,6 +13,8 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include "back/files.h"
+
 namespace bridge {
     namespace {
         struct {
@@ -22,6 +24,8 @@ namespace bridge {
 
         struct {
             JavaVM* jvm = nullptr;
+            jobject mainActivity = nullptr;
+            jmethodID requestStoragePerm = nullptr;
         } jni;
 
         struct {
@@ -96,11 +100,27 @@ namespace bridge {
                     }
                 }
 
+
                 if (egl.surface != EGL_NO_SURFACE && win.current) { // Развернуто
                     int w = ANativeWindow_getWidth(win.current);
                     int h = ANativeWindow_getHeight(win.current);
 
                     glViewport(0, 0, w, h);
+
+                    static bool permGood = false;
+                    static bool permRequested = false;
+                    if (!hasStoragePerm()) {
+                        if (!permRequested) {
+                            permRequested = true;
+                            requestStoragePerm();
+                        }
+                    } else {
+                        // Права выданы (тест для откладки)
+                        if (!permGood) {
+                            permGood = true;
+                            __android_log_print(ANDROID_LOG_INFO, "ASample", "Perm good");
+                        }
+                    }
 
                     glClearColor(0.05f, 0.05f, 0.05f, 1.0f);
                     glClear(GL_COLOR_BUFFER_BIT);
@@ -126,6 +146,11 @@ namespace bridge {
     }
 
 
+    void requestStoragePerm() {
+        JNIEnv* env = attachEnv();
+        if (!env || !jni.mainActivity || !jni.requestStoragePerm) return;
+        env->CallVoidMethod(jni.mainActivity, jni.requestStoragePerm);
+    }
 }
 
 extern "C" {
@@ -137,6 +162,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
 }
 
 JNIEXPORT void JNICALL Java_sweuwux_asample_MainActivity_nativeOnCreate(JNIEnv* env, jobject act) {
+
+    if (!bridge::jni.mainActivity) {
+        bridge::jni.mainActivity = env->NewGlobalRef(act);
+        jclass cls = env->GetObjectClass(act);
+        bridge::jni.requestStoragePerm = env->GetMethodID(cls, "requestStoragePerm", "()V");
+        env->DeleteLocalRef(cls);
+    }
 
     bool expected = false;
     if (bridge::thread.running.compare_exchange_strong(expected, true)) {
@@ -152,6 +184,12 @@ JNIEXPORT void JNICALL Java_sweuwux_asample_MainActivity_nativeOnDestroy(JNIEnv*
     bridge::thread.running.store(false);
     bridge::win.cv.notify_all();
     if (bridge::thread.loop.joinable()) bridge::thread.loop.join();
+
+    if (bridge::jni.mainActivity) {
+        env->DeleteGlobalRef(bridge::jni.mainActivity);
+        bridge::jni.mainActivity = nullptr;
+        bridge::jni.requestStoragePerm = nullptr;
+    }
 
     __android_log_print(ANDROID_LOG_INFO, "ASample", "Activity have destroyed");
 }
@@ -178,6 +216,7 @@ JNIEXPORT void JNICALL Java_sweuwux_asample_MainActivity_nativeDestroySurface(JN
     bridge::win.cv.wait(
         lock, []() -> bool { return !bridge::win.dirty || !bridge::thread.running.load(); }
     );
+    __android_log_print(ANDROID_LOG_INFO, "ASample", "Surface have destroyed");
 }
 
 

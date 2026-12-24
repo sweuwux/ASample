@@ -36,7 +36,7 @@ namespace files {
         if (!S_ISREG(st.st_mode)) { ::close(fd); return BAD_TYPE; }
 
         size_t size = st.st_size;
-        if (size == 0) { buf->size = size; buf->data = nullptr; buf->mmaped = false; buf->written = 0; buf->fd = 0; ::close(fd); return GOOD; }
+        if (size == 0) { buf->size = size; buf->data = nullptr; buf->mmaped = false; buf->written = 0; buf->fd = -1; ::close(fd); return GOOD; }
 
         size_t th = readThreshold.load(std::memory_order::relaxed);
         if (size >= th) {

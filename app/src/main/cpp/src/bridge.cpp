@@ -158,8 +158,13 @@ namespace bridge {
 
     void requestStoragePerm() {
         JNIEnv* env = attachEnv();
-        if (!env || !jni.mainActivity || !jni.requestStoragePerm) return;
+        if (!env) return;
+        if (!jni.mainActivity || !jni.requestStoragePerm) {
+            detachEnv();
+            return;
+        }
         env->CallVoidMethod(jni.mainActivity, jni.requestStoragePerm);
+        detachEnv();
     }
 }
 

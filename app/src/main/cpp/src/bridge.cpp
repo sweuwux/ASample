@@ -119,13 +119,15 @@ namespace bridge {
                         if (!permGood) {
                             permGood = true;
                             __android_log_print(ANDROID_LOG_INFO, "ASample", "Perm good");
-                            files::Buffer buf;
-                            char txt[] = "Hello, world!\n";
-                            if (files::openWrite(&buf, files::NO_DIR_FD, "/sdcard/test.txt", sizeof(txt) - 1) == files::GOOD) {
-                                ::memcpy(buf.data, txt, sizeof(txt) - 1);
-                                files::flush(&buf, true);
-                                files::close(&buf);
-                                __android_log_print(ANDROID_LOG_INFO, "ASample", "Files good");
+                            char tmp[] = "Hello, world!\n";
+                            int fd = -1;
+                            if (files::open(files::NO_DIR_FD, "/sdcard/test.txt", files::OPEN_WRITE, &fd) == files::GOOD) {
+                                files::changeSize(fd, sizeof(tmp)-1);
+                                size_t wr;
+                                files::writeAt(fd, 0, tmp, sizeof(tmp)-1, &wr);
+                                files::flush(fd);
+                                files::close(fd);
+                                __android_log_print(ANDROID_LOG_INFO, "ASample", wr == sizeof(tmp)-1 ? "Files good" : "Files bad");
                             } else {
                                 __android_log_print(ANDROID_LOG_INFO, "ASample", "Files bad");
                             }

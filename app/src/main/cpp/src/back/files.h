@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/types.h>
 
 namespace files {
 
     enum : int {
+        // Ошибки
         GOOD = 0,
         BAD_OPEN,
         BAD_STAT,
@@ -13,57 +17,53 @@ namespace files {
         BAD_PREAD,
         BAD_PWRITE,
         BAD_TYPE, // На path лежит не то, что ожидается
+        BAD_MMAP,
+        BAD_TRUNC,
+        BAD_FLUSH,
 
+        // Константы
         NO_DIR_FD = AT_FDCWD,
-        /*
-        STREAM_READ = O_RDONLY,
-        STREAM_WRITE = O_WRONLY,
-        STREAM_READ_WRITE = O_RDWR
-        */
+
+        // Флаги
+        OPEN_READ  = O_RDONLY,
+        OPEN_WRITE = O_RDWR | O_CREAT | O_TRUNC,
+        OPEN_PATCH = O_RDWR, // Запись в существующий файл
     };
 
-    enum : size_t {
-        ALWAYS_MMAP = 0,
-        ALWAYS_HEAP = (size_t)-1
-    };
+    // Открыть файл или папку, nullptr-unsafe
+    int open(int dirFd, const char* path, int flags, int* fd, mode_t mode = 0644);
 
+    // Закрыть файл (fd может быть < 0)
+    int close(int fd);
 
-    struct Buffer {
-        char* data = nullptr;
-        size_t size = 0;
-        size_t written = 0; // heap-write
-        int fd = -1;
-        bool mmaped = false;
-    };
+    // Обрезать/Расширить файл
+    int changeSize(int fd, size_t size);
 
-    // Действия, которые трогают целиком файл
-    int openRead(Buffer* buf, int dirFd, const char* path); // Прочитать весь файл (heap/mmap по readThreshold), не nullptr-safe
-    int openWrite(Buffer* buf, int dirFd, const char* path, size_t size); // Создать/Обрезать файл (heap/mmap по writeThreshold), не nullptr-safe
-    int flush(Buffer* buf, bool sync = true); // Сбросить на накопитель (после files::write), не nullptr-safe
-    void close(Buffer* buf); // Очистить и закрыть все, не nullptr->safe
+    // Получить size (байт) и mtime (нс), nullptr-safe
+    int stat(int fd, size_t* size, int64_t* mtime = nullptr);
 
-    /*
+    // posix_fadvise WILLNEED
+    int prefetch(int fd, size_t offset, size_t count);
 
-    // TODO: Стриминг файла
-    int openStream(int dirFd, const char* path, int flags, int* fd, size_t* size); // Открыть в стриминге, ::close(fd) делает caller, flags дополняет шаблон, не nullptr->safe
-    int readRange(int fd, size_t pos, size_t count, char* dst, size_t* read); // Прочитать кусочек, не nullptr->safe
-    int writeRange(int fd, size_t pos, size_t count, char* src, size_t* written); // Записать кусочек, не nullptr-safe
+    // Прочитать кусок по смещению, nullptr-unsafe (но read может быть nullptr)
+    int readAt(int fd, size_t offset, char* dst, size_t count, size_t* read);
 
-    // TODO: Попросить на регион WILLNEED
-    int prefetch(int fd, size_t offset, size_t count); // posix_fadvise(fd, offset, count, POSIX_FADV_WILLNEED)
+    // Записать кусок по смещению, nullptr-unsafe (но written может быть nullptr)
+    int writeAt(int fd, size_t offset, const char* src, size_t count, size_t* written);
 
-    */
+    // Сбросить буферы ядра на накопитель
+    int flush(int fd);
 
-    void setReadThreshold(size_t size); // Граница heap (size < threshold) <-> mmap (size >= threshold) при чтении
-    size_t getReadThreshold();
+    // Замапить диапазон файла для чтения (закрывать unmap), nullptr-unsafe, offset кратен 4KB
+    int mapRead(int fd, size_t offset, size_t count, char** dst, int advice = MADV_WILLNEED);
 
-    void setWriteThreshold(size_t size); // Граница heap (size < threshold) <-> mmap (size >= threshold) при записи
-    size_t getWriteThreshold();
+    // Замапить диапазон файла для записи (закрывать unmap), nullptr-unsafe, offset кратен 4KB
+    int mapWrite(int fd, size_t offset, size_t count, char** dst, int advice = MADV_WILLNEED);
 
-    void setMMapAdvice(int advice); // -1 -> не нужно, MADV_NORMAL / MADV_RANDOM / MADV_SEQUENTIAL / MADV_WILLNEED
-    int getMMapAdvice();
+    // Сбросить изменения mapWrite на накопитель, nullptr-unsafe
+    int flushMap(char* data, size_t size);
 
-    void setPressureMode(bool on); // true -> корректирует mmapAdvice при нагрузке RAM на менее агрессивный
-    bool getPressureMode();
+    // Размапить, nullptr->safe
+    void unmap(char* data, size_t size);
 
 }
